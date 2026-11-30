@@ -1,14 +1,41 @@
-
-/* Exhaust Air Heat Pump Card 1.0.0 — no dependencies. */
+/* Exhaust Air Heat Pump Card 1.1.0 — no dependencies. */
 (() => {
   const fields = {
     exhaust: ['Frånluft · BT20', '°C'], extract: ['Avluft · BT21', '°C'],
     fan: ['Fläkt', '%'], compressor: ['Kompressor', ''],
     supply: ['Framledning · BT2', '°C'], return: ['Retur · BT3', '°C'],
     hot_water_top: ['Varmvatten topp · BT7', '°C'], hot_water: ['Varmvatten laddning · BT6', '°C'],
-    outdoor: ['Utomhus', '°C'], addition: ['Elpatron', 'kW'], alarm: ['Larm', ''],
+    outdoor: ['Utomhus', '°C'], addition: ['Elpatronens effekt', 'kW'],
+    addition_state: ['Eltillsatsstatus', ''], alarm: ['Larm', ''],
     circulation: ['Cirkulationspump · GP1', ''], total_power: ['Pumpens eleffekt', ''],
     current_be1: ['BE1', 'A'], current_be2: ['BE2', 'A'], current_be3: ['BE3', 'A']
+  };
+  const editorLabels = {
+    name: 'Card title', theme: 'Color scheme', animation: 'Animate flow',
+    alarm_entity: 'Alarm used to find sensors automatically',
+    outdoor: 'Outdoor temperature · BT1',
+    exhaust: 'Extract air before the evaporator · BT20',
+    extract: 'Exhaust air after the evaporator · BT21',
+    fan: 'Current fan speed (%)',
+    compressor: 'Compressor status',
+    supply: 'Heating supply temperature · BT2',
+    return: 'Heating return temperature · BT3',
+    hot_water_top: 'Hot water tank top · BT7',
+    hot_water: 'Hot water charging temperature · BT6',
+    addition: 'Auxiliary heater power (kW)',
+    addition_state: 'Auxiliary heater status',
+    circulation: 'Circulation pump status · GP1',
+    total_power: 'Heat pump electrical power (W or kW)',
+    current_be1: 'Current · BE1',
+    current_be2: 'Current · BE2',
+    current_be3: 'Current · BE3',
+    alarm: 'Alarm status',
+  };
+  const statusDomains = {
+    compressor: ['sensor', 'binary_sensor'],
+    circulation: ['sensor', 'binary_sensor', 'switch'],
+    addition_state: ['sensor', 'binary_sensor'],
+    alarm: ['binary_sensor'],
   };
   const suffixes = {
     "exhaust": "exhaust_air_az30_bt20",
@@ -36,23 +63,53 @@
       this.shadowRoot.addEventListener('keydown', e => {if (e.key==='Enter'||e.key===' ') {if(e.target.closest('[data-key]')) {e.preventDefault();this.open(e);}}});
     }
     setConfig(config) {
-      const entities = config?.entities ?? {};
-      if (!config || typeof entities !== 'object' || Array.isArray(entities)) {
+      const mappings = config?.entities ?? {};
+      if (!config || typeof mappings !== 'object' || Array.isArray(mappings)) {
         throw new Error('entities ska vara en mappning från mätpunkt till entity-ID.');
       }
-      for (const [key, id] of Object.entries(entities)) {
+      const entities = {};
+      for (const [key, id] of Object.entries(mappings)) {
+        if (Object.hasOwn(fields, key) && (id == null || id === '')) continue;
         if (!(Object.hasOwn(fields, key)) || typeof id !== 'string' || !/^[a-z_]+\.[a-z0-9_]+$/.test(id)) {
           throw new Error(`Ogiltig entitetskoppling för ${key}`);
         }
+        entities[key] = id;
       }
-      this.config = {name: 'NIBE F372', theme: 'auto', animation: true,
-        ...config, entities};
+      this.config = {...config, name: config.name || 'NIBE F372', theme: config.theme || 'auto',
+        animation: config.animation ?? true, entities};
       if (!['auto', 'dark', 'light'].includes(this.config.theme)) throw new Error('Välj auto, dark eller light.');
       this.inputs = null;
       this.build();
       this.update();
     }
     static getStubConfig() { return {type: 'custom:exhaust-air-heat-pump-card'}; }
+    static getConfigForm() {
+      return {
+        schema: [
+          {name: 'name', selector: {text: {}}},
+          {name: 'theme', selector: {select: {options: [
+            {value: 'auto', label: 'Follow Home Assistant'},
+            {value: 'dark', label: 'Dark'},
+            {value: 'light', label: 'Light'},
+          ]}}},
+          {name: 'animation', selector: {boolean: {}}, default: true},
+          {
+            name: 'entities',
+            type: 'expandable',
+            title: 'Sensor mappings',
+            schema: Object.keys(fields).map(name => ({
+              name,
+              selector: {entity: {filter: [{domain: statusDomains[name] ?? ['sensor']}]}},
+            })),
+          },
+          {name: 'alarm_entity', selector: {entity: {filter: [{domain: ['binary_sensor']}]} }},
+        ],
+        computeLabel: field => editorLabels[field.name],
+        computeHelper: field => field.name === 'alarm_entity'
+          ? 'Optional. Select the F372 alarm when automatic matching cannot identify your pump.'
+          : undefined,
+      };
+    }
     set hass(hass) {
       this._hass = hass;
       this.update();
@@ -96,7 +153,7 @@
       return raw !== null && Number.isFinite(Number(raw)) ? Number(raw) : null;
     }
     text(key) {
-      if (['compressor', 'alarm', 'circulation'].includes(key)) {
+      if (['compressor', 'alarm', 'circulation', 'addition_state'].includes(key)) {
         return this.raw(key) === null ? '—' : this._hass?.formatEntityState?.(this.state(key)) ?? this.raw(key);
       }
       const value = this.num(key);
@@ -183,6 +240,7 @@
         </svg>
         <footer><div class="meters" aria-label="Effekt och ström">
           <div class="meter" data-key="total_power" hidden>Pumpens eleffekt <b data-value="total_power">—</b></div>
+          <div class="meter" data-key="addition_state" hidden>Eltillsatsstatus <b data-value="addition_state">—</b></div>
           <div class="meter" data-key="circulation" hidden>Cirkulation GP1 <b id="pump-status">—</b></div>
           <div class="meter" data-key="current_be1" hidden>BE1 <b data-value="current_be1">—</b></div>
           <div class="meter" data-key="current_be2" hidden>BE2 <b data-value="current_be2">—</b></div>
