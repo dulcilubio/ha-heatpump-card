@@ -1,5 +1,7 @@
 # Exhaust Air Heat Pump Card
 
+![Exhaust Air Heat Pump Card schematic with example readings](preview.svg)
+
 A read-only Home Assistant dashboard card for the NIBE F372 exhaust-air heat pump. It shows temperatures, fan activity, compressor state, circulation, auxiliary heater output, and optional power from a dedicated meter. The card reads Home Assistant entities from myUplink or the Nibe Heat Pump integration.
 
 ## Install from Marketplace
