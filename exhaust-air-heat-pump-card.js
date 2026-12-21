@@ -1,4 +1,4 @@
-/* Exhaust Air Heat Pump Card 1.3.0 — no dependencies. */
+/* Exhaust Air Heat Pump Card 1.3.1 — no dependencies. */
 (() => {
   const fields = {
     supply_target: ['Beräknad framledning', '°C'],
@@ -278,14 +278,48 @@
       const diff = value - points[0].value;
       return Math.abs(diff) + 1e-8 < threshold ? '→' : diff > 0 ? '↑' : '↓';
     }
+    updateFreshness(now) {
+      // Only include live pump temperatures, never settings, meters or counters.
+      const keys = ['supply','return','exhaust','extract','hot_water','hot_water_top',
+        'evaporator','compressor_temp','outdoor'].filter(key => this.ids[key]);
+      const badge = this.shadowRoot.querySelector('#freshness');
+      let latest = 0, reported = false, missing = 0;
+      for (const key of keys) {
+        if (this.num(key) === null) { missing++; continue; }
+        const state = this.state(key);
+        const report = Date.parse(state.last_reported);
+        const time = Number.isFinite(report) ? report : Date.parse(state.last_updated);
+        if (!Number.isFinite(time) || time > now + 60000) { missing++; continue; }
+        if (time > latest) { latest = time; reported = Number.isFinite(report); }
+      }
+      const age = Math.max(0, Math.floor((now - latest) / 1000));
+      const elapsed = age < 60 ? 'nyss' : age < 3600 ? Math.floor(age / 60) + ' min sedan'
+        : Math.floor(age / 3600) + ' h sedan';
+      const offline = this._hass?.connected === false;
+      const status = offline || !latest ? 'unknown' : missing || age >= 300 ? 'warning' : 'fresh';
+      const label = offline ? 'Frånkopplad' : !latest ? 'Dataålder okänd'
+        : (reported ? 'Rapport ' : 'Ändring ') + elapsed + (missing ? ' · data saknas' : '');
+      badge.dataset.status = status;
+      badge.textContent = label;
+      badge.title = 'Senaste ' + (reported ? 'rapport' : 'ändring') +
+        ' bland kortets temperaturgivare' + (latest ? ' · ' + new Date(latest).toLocaleTimeString('sv-SE') : '');
+    }
     build() {
       this.shadowRoot.innerHTML=`<style>
         :host{display:block;--warm:#e99b52;--hot:#f47861;--cold:#64bed2;--green:#49bba3;--ink:var(--primary-text-color,#e9f1f4);--muted:var(--secondary-text-color,#92a6b3);--surface:var(--ha-card-background,var(--card-background-color,#17232e));--panel:var(--secondary-background-color,#1d2c38);--line:var(--divider-color,#33434f)}
         ha-card{display:block;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:24px;overflow:hidden;font-family:var(--paper-font-body1_-_font-family,system-ui,sans-serif)}
         ha-card[data-theme=dark]{--surface:#14212c;--panel:#1c2c39;--ink:#edf4f6;--muted:#9bb0bd;--line:#30414e}
         ha-card[data-theme=light]{--surface:#fafbf9;--panel:#eff3f2;--ink:#203a46;--muted:#5a717b;--line:#d8e1e2;--hot:#cb503a;--warm:#b97729;--cold:#237f97;--green:#247b68}
+        #freshness{display:flex;align-items:center;gap:7px;margin:6px 0 0 2px;color:var(--muted);font-size:12px;line-height:1.35}
+        #freshness::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor}
+        #freshness[data-status=fresh]::before{background:#22ad75;animation:pulse-data 3.6s ease-in-out infinite}
+        #freshness[data-status=warning]::before{background:#dd941d}
+        .no-animation #freshness::before{animation:none}
+        @keyframes pulse-data{0%,100%{box-shadow:0 0 0 0 rgba(34,173,117,0)}50%{box-shadow:0 0 0 4px rgba(34,173,117,.2)}}
+        .trend{color:var(--muted);fill:currentColor}
+        .trend.up{color:#e44740}.trend.down{color:#2487ed}
         header{padding:24px 24px 0;display:flex;justify-content:space-between;align-items:center;gap:12px}h2{font-size:23px;letter-spacing:-.7px;line-height:1.2;margin:5px 0 0;font-weight:650}.eyebrow{font-size:10px;letter-spacing:2px;color:var(--muted);text-transform:uppercase}
-        .outdoor{padding:9px 12px;background:var(--panel);border-radius:12px;font-size:17px;white-space:nowrap}.outdoor span{display:block;color:var(--muted);font-size:10px;margin-bottom:3px}
+        .outdoor{padding:9px 12px;background:var(--panel);border-radius:12px;font-size:17px;white-space:nowrap}.outdoor > span{display:block;color:var(--muted);font-size:10px;margin-bottom:3px}
         .status{margin:16px 24px 0;display:flex;gap:8px;flex-wrap:wrap;font-size:12px}.pill{padding:6px 10px;background:var(--panel);border-radius:8px;color:var(--muted)}.pill.running{color:var(--green)}.pill.danger{color:var(--hot)}
         svg{display:block;width:100%;height:auto}svg text{fill:var(--ink);font-family:inherit}.house{fill:var(--panel);opacity:.48;stroke:var(--line);stroke-width:1.5}.label{font-size:13px;fill:var(--muted)}.value{font-size:20px;font-weight:600;letter-spacing:-.5px}.caption{font-size:14px;fill:var(--muted)}.small{font-size:12px;fill:var(--muted)}.section{font-size:11px;fill:var(--muted);letter-spacing:2px}.reading rect{fill:var(--surface);stroke:var(--line);stroke-width:1}.reading[role=button]{cursor:pointer}.reading[role=button]:hover rect,.reading:focus rect{stroke:var(--cold);stroke-width:2}.reading:focus{outline:none}.reading[data-missing=true]{opacity:.52}
         .pipe{fill:none;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}.warm{stroke:var(--warm)}.cold{stroke:var(--cold)}.hot{stroke:var(--hot)}.flow{visibility:hidden;stroke:var(--surface);stroke-width:2;stroke-dasharray:3 20;opacity:.75;animation:travel 2s linear infinite;animation-play-state:paused}.air-on .air.flow,.compressor-on .refrigerant.flow,.water-on .water.flow{visibility:visible;animation-play-state:running}.air.flow{animation-duration:var(--air-period,2s)}.no-animation .flow{animation:none}.equipment{fill:var(--panel);stroke:var(--line);stroke-width:2}.radiator{fill:none;stroke:var(--warm);stroke-width:5;stroke-linecap:round}.comp-ring{fill:var(--surface);stroke:var(--line);stroke-width:3}.compressor-on .comp-ring{stroke:var(--hot)}.fan-blades{transform-origin:425px 176px;animation:spin var(--fan-period,3s) linear infinite;animation-play-state:paused}.air-on .fan-blades{animation-play-state:running}.no-animation .fan-blades{animation:none}
@@ -294,10 +328,10 @@
         .meters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.meter{background:var(--panel);padding:6px 9px;border-radius:8px}.meter b{margin-left:4px;color:var(--ink)}
         .pill.heating{color:var(--hot)}details{margin:8px 0}summary{cursor:pointer}ul{padding-left:16px;overflow-wrap:anywhere}
         [role=button]:focus-visible{outline:2px solid var(--cold);outline-offset:2px}
-        @keyframes travel{to{stroke-dashoffset:-46}}@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.flow,.fan-blades{animation:none!important}}@media(max-width:420px){header{padding:18px 18px 0}h2{font-size:21px}.status{margin-left:18px;margin-right:18px}footer{padding-left:18px;padding-right:18px}}
+        @keyframes travel{to{stroke-dashoffset:-46}}@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.flow,.fan-blades,#freshness::before{animation:none!important}}@media(max-width:420px){header{padding:18px 18px 0}h2{font-size:21px}.status{margin-left:18px;margin-right:18px}footer{padding-left:18px;padding-right:18px}}
       </style>
       <ha-card data-theme="${esc(this.config.theme)}">
-        <header><div><h2>${esc(this.config.name)}</h2></div><div class="outdoor" data-key="outdoor"><span>Utomhus</span><b data-value="outdoor">—</b></div></header>
+        <header><div><h2>${esc(this.config.name)}</h2><div id="freshness"></div></div><div class="outdoor" data-key="outdoor"><span>Utomhus</span><b data-value="outdoor">—</b></div></header>
         <div class="status"><span class="pill" id="compressor-status" data-key="compressor">Kompressor · —</span><span class="pill" data-key="addition">Elpatron · <b data-value="addition">—</b></span><span class="pill" id="alarm-status" data-key="alarm">Larm · —</span></div>
         <svg viewBox="0 0 540 946" aria-label="Schematisk frånluftvärmepump med tre kretsar">
           <path class="house" d="M42 116L270 23 498 116V933H42Z"/>
@@ -385,9 +419,12 @@
       const root=this.shadowRoot, card=root.querySelector('ha-card');
       const ids = this.resolve();
       const now = Date.now();
+      if (this.lastConnection !== this._hass?.connected) this.inputs = null;
+      this.lastConnection = this._hass?.connected;
       const inputs = Object.keys(fields).map(key => [ids[key], this.state(key)]);
       if (this.inputs?.every(([id, state], i) => id === inputs[i][0] && state === inputs[i][1])) return;
       this.inputs = inputs;
+      this.updateFreshness(now);
       for (const el of root.querySelectorAll('[data-value]')) el.textContent = this.text(el.dataset.value);
       for (const el of root.querySelectorAll('[data-key]')) {
         const key = el.dataset.key;
@@ -456,7 +493,13 @@
         const key = el.dataset.value;
         if (!fields[key][1] || !ids[key]) continue;
         const arrow = this.trend(key, key === 'fan' ? (validFan ? fan : null) : this.num(key), now);
-        if (arrow) el.textContent += ' ' + arrow;
+        if (arrow) {
+          const marker = el.namespaceURI === 'http://www.w3.org/2000/svg'
+            ? document.createElementNS(el.namespaceURI, 'tspan') : document.createElement('span');
+          marker.setAttribute('class', 'trend ' + (arrow === '↑' ? 'up' : arrow === '↓' ? 'down' : 'flat'));
+          marker.textContent = ' ' + arrow;
+          el.appendChild(marker);
+        }
       }
       const list = root.querySelector('#bindings');
       const rows = Object.keys(fields).filter(key => !key.startsWith('fan_') || ids[key]).map(key => {
