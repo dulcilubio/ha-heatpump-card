@@ -1,0 +1,65 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Heat pump card smoke tests</title>
+<script src="../exhaust-air-heat-pump-card.js"></script>
+<body>
+<script>
+const card = document.body.appendChild(document.createElement('exhaust-air-heat-pump-card'));
+const get = selector => card.shadowRoot.querySelector(selector);
+const check = (condition, name) => { if (!condition) throw Error(name); };
+const local = {
+  'sensor.nibe_f372_alarm': '0',
+  'sensor.nibe_f372_prio': 'HOT WATER',
+  'sensor.nibe_f372_fan_speed_current_43108': 'NORMAL',
+  'sensor.nibe_f372_compressor_state_ep14': 'RUNNING',
+  'sensor.nibe_f372_eb100_bt16_evaporator_temp': '1.5',
+  'sensor.other_40023': '41',
+  'sensor.nibe_f372_eb100_be1_current': '0',
+  'sensor.nibe_f372_eb100_be2_current': '0',
+  'sensor.nibe_f372_eb100_be3_current': '0',
+  'sensor.renamed': '24'
+};
+const cloud = {
+  'binary_sensor.home_f372_alarm': 'off',
+  'sensor.home_f372_fan_speed_exhaust_air': '65',
+  'sensor.home_f372_status_compressor': '60',
+  'sensor.home_f372_supply_line_bt2': '32'
+};
+function render(values, config = {}, registry = true) {
+  const states = {}, entities = {};
+  for (const [id, state] of Object.entries(values)) {
+    states[id] = {state, attributes: {}};
+    const platform = id in cloud ? 'myuplink' : 'nibe_heatpump';
+    entities[id] = {device_id: platform, platform};
+  }
+  if (entities['sensor.renamed']) entities['sensor.renamed'].unique_id = 'pump_40008';
+  card.setConfig(config);
+  card.hass = {states, entities: registry ? entities : undefined};
+}
+render(local);
+check(get('#alarm-status').textContent === 'Inga larm', 'numeric zero');
+check(card.text('priority') === 'Varmvatten', 'priority');
+check(card.text('fan') === 'Normal' && !get('ha-card').classList.contains('air-on'), 'mode');
+check(card.num('evaporator') === 1.5 && card.num('compressor_temp') === 41, 'BT16 and BT18');
+check(card.num('supply') === 24, 'register metadata');
+check(card.num('current_be1') === 0 && !get('#current-note'), 'optional current sensors');
+render({...local, 'sensor.nibe_f372_alarm': '51'});
+check(get('#alarm-status').classList.contains('danger') && get('#alarm-status').textContent.includes('51'), 'alarm code');
+render({...local, 'sensor.nibe_f372_alarm': 'unavailable'});
+check(get('#alarm-status').textContent === 'Larm · —', 'unavailable');
+render(cloud);
+check(card.num('supply') === 32 && get('ha-card').classList.contains('air-on'), 'cloud percentage');
+check(get('#compressor-status').textContent.includes('I drift'), 'cloud compressor');
+check(get('#note').textContent.includes('myUplink'), 'cloud source');
+render({...cloud, 'binary_sensor.home_f372_alarm': 'on'}, {}, false);
+check(get('#alarm-status').classList.contains('danger') && card.num('fan') === 65, 'cloud fallback');
+render({...local, ...cloud});
+check(!card.ids.alarm && !card.ids.fan, 'ambiguous pumps');
+render({...local, ...cloud}, {alarm_entity: 'binary_sensor.home_f372_alarm'});
+check(card.num('supply') === 32 && !card.ids.priority, 'device isolation');
+render({...local, ...cloud}, {entities: {supply: 'sensor.renamed'}});
+check(card.num('supply') === 24 && card.text('fan') === 'Normal', 'manual override');
+render({...local, 'sensor.inlet': '7.5', 'sensor.suction_40022': '4.2'}, {entities: {cold_water:'sensor.inlet'}});
+check(card.num('cold_water') === 7.5 && card.num('suction') === 4.2, 'optional temperatures');
+document.body.append('PASS');
+</script>
