@@ -94,5 +94,25 @@ check(card.trend('supply', 20.1, 330000) === '→', 'steady');
 check(card.trend('supply', 19.7, 360000) === '↓', 'falling');
 check(card.trend('supply', null, 390000) === '', 'missing');
 check(card.trend('supply', 19, 420000) === '', 'restart');
+const now = Date.now();
+const sample = {state: '24', attributes: {}, last_updated: new Date(now - 600000).toISOString()};
+const updateSample = data => {
+  card.hass = {states: {'sensor.sample': data}, connected: true};
+  card.updateFreshness(now);
+};
+card.setConfig({entities: {supply: 'sensor.sample'}});
+updateSample(sample);
+check(get('#freshness').dataset.status === 'warning', 'old update');
+updateSample({...sample, last_reported: new Date(now).toISOString()});
+check(get('#freshness').dataset.status === 'fresh', 'recent unchanged report');
+for (const [value, direction] of [[22,'up'], [26,'down'], [24,'flat']]) {
+  card.history.clear();
+  for (let i = 10; i > 0; i--) card.trend('supply', value, Date.now() - i * 30000);
+  card.inputs = null;
+  card.update();
+  check(get('[data-value="supply"] .trend.' + direction), direction);
+}
+updateSample({...sample, state:'unavailable'});
+check(get('#freshness').dataset.status === 'unknown', 'no data');
 document.body.append('PASS');
 </script>
