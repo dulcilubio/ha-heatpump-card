@@ -2,7 +2,7 @@
 
 ![Exhaust Air Heat Pump Card schematic with example readings](preview.svg)
 
-A read-only Home Assistant dashboard card for the NIBE F372 exhaust-air heat pump. It shows temperatures, fan activity, compressor state, circulation, auxiliary heater output, and optional power from a dedicated meter. The card reads Home Assistant entities from myUplink or the Nibe Heat Pump integration.
+A Home Assistant dashboard card for the NIBE F372 exhaust-air heat pump. It shows temperatures, fan activity, compressor state, circulation, auxiliary heater output, and optional power from a dedicated meter. The card reads Home Assistant entities from myUplink or the Nibe Heat Pump integration.
 
 ## Install from Marketplace
 
@@ -74,8 +74,23 @@ Open [the smoke test](tests/card.html) from a local checkout in a browser. It di
 
 The red supply (BT2) and blue return (BT3) show the calculated supply target (`supply_target`, register 43009) and the difference BT2 − BT3. BT7 and BT6 sit next to the top and charging region of the tank.
 
-Arrows compare numerical readings to approximately five minutes ago. ↑ means rising, ↓ falling and → stable. The temperature threshold is 0.2 °C. Samples are held locally while the card is open. Missing data, long gaps or changing the mapped sensor restart the five-minute window. No recorder access is required.
+Arrows compare numerical readings to approximately five minutes ago. ↑ means rising, ↓ falling and → stable. The temperature threshold is 0.2 °C. On opening or returning to the dashboard, the card requests five minutes of Home Assistant history for mapped numeric readings in one batch. The live window then advances locally. If Recorder is unavailable, inaccessible or missing readings, arrows appear once enough live samples have accumulated.
 
 ### Data age and arrow colors
 
 Red ↑ means rising, blue ↓ falling and gray → stable. Arrow size follows the value. The small green dot pulses when the newest temperature report is less than five minutes old and the mapped temperature inputs used for this check are available. If Home Assistant only exposes update times, the label says **Ändring** (last update). This is an indication of recent activity, not a guarantee that every sensor is fresh. Amber indicates older or incomplete data. Gray means disconnected or unknown. Age is recalculated every 30 seconds. Reduced motion and disabling animation stop the pulse.
+
+### Optional controls
+
+The card is read-only by default. In the visual editor enable **Show control panel** and select the writable entities for your own pump. Leave any unwanted control unmapped. Example:
+
+```yaml
+type: custom:exhaust-air-heat-pump-card
+show_controls: true
+heat_entity: number.nibe_f372_heat_offset_s1
+water_entity: select.nibe_f372_hot_water_comfort_mode
+fan_entity: select.nibe_f372_fan_mode
+price_entity: sensor.nibe_f372_smart_price_adaption_heating_offset
+```
+
+The plus and minus buttons adjust the heating curve offset by one configured step, within the entity limits. This is not a room temperature in degrees. Hot water and ventilation use the options reported by the selected entities. Each press sends a Home Assistant service call. The card displays reported states and never writes when loading. Smart Price Adaption is informational. Home Assistant permissions apply.
