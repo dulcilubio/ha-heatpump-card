@@ -61,5 +61,29 @@ render({...local, ...cloud}, {entities: {supply: 'sensor.renamed'}});
 check(card.num('supply') === 24 && card.text('fan') === 'Normal', 'manual override');
 render({...local, 'sensor.inlet': '7.5', 'sensor.suction_40022': '4.2'}, {entities: {cold_water:'sensor.inlet'}});
 check(card.num('cold_water') === 7.5 && card.num('suction') === 4.2, 'optional temperatures');
+const fanId = 'sensor.nibe_f372_fan_speed_current_43108';
+const presets = {...local};
+for (const [i, percent] of [60, 0, 30, 80, 100].entries()) {
+  presets['number.nibe_f372_exhaust_fan_speed_' + (i || 'normal')] = String(percent);
+}
+render(presets);
+const ha = card._hass;
+for (const [i, percent] of [60, 0, 30, 80, 100].entries()) {
+  const state = i ? 'FAN MODE ' + i : 'NORMAL';
+  card.hass = {...ha, states: {...ha.states, [fanId]: {state, attributes: {}}}};
+  check(card.fanReading().percent === percent && card.fanReading().preset, state);
+  check(get('ha-card').classList.contains('air-on') === (percent > 0), 'animation ' + state);
+}
+const normalId = 'number.nibe_f372_exhaust_fan_speed_normal';
+for (const state of ['75', 'unavailable', '101', '-1']) {
+  card.hass = {...ha, states: {...ha.states, [normalId]: {state, attributes: {}}}};
+  check(card.fanReading().percent === (state === '75' ? 75 : null), 'preset change ' + state);
+}
+render({...presets, [fanId]: 'unavailable'});
+check(card.fanReading().percent === null, 'no guessed mode');
+render(presets, {}, false);
+check(card.fanReading().percent === 60, 'prefix fallback');
+render(cloud);
+check(card.fanReading().percent === 65 && !card.fanReading().preset, 'direct myUplink');
 document.body.append('PASS');
 </script>
