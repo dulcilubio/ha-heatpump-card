@@ -15,7 +15,23 @@ type: custom:exhaust-air-heat-pump-card
 name: NIBE F372
 ```
 
-The card uses the F372 alarm entity to find sensors on the same device. If you have multiple pumps or renamed the alarm, set `alarm_entity` to the actual binary sensor. Expand **Sensorkopplingar** to see which sensors were matched. Use `entities` to override individual mappings and add a dedicated power meter in W or kW. For the Nibe Heat Pump integration, select your BT20, BT21, BT2, BT6 and BT7 temperature sensors directly. Choose the live fan speed sensor when it reports percent. Select heating return BT3 for the same circuit as BT2. An auxiliary heater state belongs under **Auxiliary heater status**, while **Auxiliary heater power** takes a power sensor in kW. The following entity IDs are examples.
+### Automatic matching
+
+The card accepts the myUplink binary alarm or a Nibe Heat Pump numeric alarm. With several pumps or both integrations, select the alarm for the device you want. Manual mappings take precedence. With a device registry the card searches that device for known register numbers and sensor names. It uses register metadata only when exposed by Home Assistant. Without the registry it falls back to the alarm's naming prefix. Check **Sensorkopplingar** and map any unmatched readings manually.
+
+Example for a local F372 with renamed entities:
+
+```yaml
+type: custom:exhaust-air-heat-pump-card
+alarm_entity: sensor.nibe_f372_alarm
+entities:
+  priority: sensor.nibe_f372_prio
+  fan: sensor.nibe_f372_fan_speed_current_43108
+  evaporator: sensor.nibe_f372_eb100_bt16_evaporator_temp
+  compressor_temp: sensor.nibe_f372_eb100_bt18_compressor_temp
+```
+
+Example for myUplink with an optional dedicated power meter:
 
 ```yaml
 type: custom:exhaust-air-heat-pump-card
@@ -28,7 +44,11 @@ entities:
 | Key | Reading |
 | --- | --- |
 | exhaust, extract | BT20 extract air and BT21 exhaust air |
-| fan | Fan percentage |
+| fan | Fan percentage or operating mode |
+| cold_water | Optional incoming domestic cold water temperature sensor, mapped manually |
+| suction | BT17 suction line temperature, when available |
+| priority | Operating priority, independent of compressor activity |
+| evaporator, compressor_temp | BT16 evaporator and BT18 compressor temperatures |
 | compressor | Compressor state |
 | supply, return | BT2 supply and BT3 return |
 | hot_water_top, hot_water | BT7 tank top and BT6 charging |
@@ -36,8 +56,14 @@ entities:
 | addition | Auxiliary heater output in kW |
 | addition_state | Auxiliary heater status |
 | circulation | GP1 circulation pump status |
-| current_be1, current_be2, current_be3 | Current readings in A |
+| current_be1, current_be2, current_be3 | Optional household phase currents in A for load monitoring |
 | total_power | Optional dedicated electrical power meter |
-| alarm | Alarm state |
+| alarm | Binary alarm or numeric code (0 means clear) |
 
-The ventilation animation follows fan percentage. The optional total power reading comes from your meter. The card interface uses Swedish.
+The tap and blue inlet show the domestic water circuit. The tap symbol does not indicate flow. BT7 is tank temperature, not tap temperature. Map a separate inlet probe under `entities.cold_water`. The schematic hides missing BT16, BT17, BT18 and inlet readings.
+
+Only percentage readings drive the fan animation. A mode such as NORMAL does not imply a measured speed. Use BT3 from the same heating circuit as BT2. Keep the auxiliary heater status separate from its power in kW.
+
+BE1–BE3 are optional household current sensors for load monitoring. Zero readings are valid and can occur with no sensors connected. The card does not use them to estimate heat pump consumption. Use a dedicated W or kW meter for total_power. The card never controls load limiting.
+
+Open [the smoke test](tests/card.html) from a local checkout in a browser. It displays PASS after checking simulated local and myUplink data, manual overrides and device isolation.
