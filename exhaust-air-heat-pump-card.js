@@ -1,4 +1,4 @@
-/* Exhaust Air Heat Pump Card 1.3.0 — no dependencies. */
+/* Exhaust Air Heat Pump Card 1.2.0 — no dependencies. */
 (() => {
   const fields = {
     suction: ['Sugledning · BT17', '°C'], cold_water: ['Inkommande kallvatten', '°C'],
@@ -233,7 +233,7 @@
         <header><div><h2>${esc(this.config.name)}</h2></div><div class="outdoor" data-key="outdoor"><span>Utomhus</span><b data-value="outdoor">—</b></div></header>
         <div class="status"><span class="pill" id="compressor-status" data-key="compressor">Kompressor · —</span><span class="pill" data-key="addition">Elpatron · <b data-value="addition">—</b></span><span class="pill" id="alarm-status" data-key="alarm">Larm · —</span></div>
         <svg viewBox="0 0 540 870" aria-label="Schematisk frånluftvärmepump med tre kretsar">
-          <path class="house" d="M42 116L270 23 498 116V850H42Z"/>
+          <path class="house" d="M42 116L270 23 498 116V858H42Z"/>
           <path d="M418 81V43H447V94" fill="none" stroke="var(--line)" stroke-width="5"/>
           <text class="section" x="28" y="37">VENTILATION</text>
           <path class="pipe warm" d="M138 133V176H215"/>
@@ -248,8 +248,8 @@
           <rect class="equipment" x="211" y="154" width="118" height="45" rx="9"/>
           <path d="M221 185L238 165 251 185 264 165 277 185 290 165 303 185 318 165" fill="none" stroke="var(--cold)" stroke-width="2"/>
           <text class="caption" x="270" y="145" text-anchor="middle">Förångare</text>
-          <text class="caption" text-anchor="middle" x="270" y="106" data-key="evaporator">BT16<tspan x="270" dy="18" data-value="evaporator">—</tspan></text>
-          <text class="small" x="126" y="300" data-key="suction">Sugledning BT17 · <tspan data-value="suction">—</tspan></text>
+          <text class="caption" text-anchor="middle" x="270" y="84" data-key="evaporator">BT16<tspan x="270" dy="21" font-size="17" font-weight="600" data-value="evaporator">—</tspan></text>
+          <text class="small" x="145" y="303" data-key="suction">Sugledning BT17 · <tspan data-value="suction">—</tspan></text>
           <text class="section" x="28" y="260">KÖLDMEDIUM</text>
           <path class="pipe cold" d="M235 199V279H123V324"/>
           <path class="pipe refrigerant flow" d="M235 199V279H123V324"/>
@@ -261,13 +261,13 @@
           <path class="pipe refrigerant flow" d="M391 318V250H306V199"/>
           <circle class="comp-ring" cx="123" cy="352" r="30"/>
           <path d="M107 367V338L140 352Z" class="comp-symbol"/>
-          <text class="caption" x="173" y="343">Kompressor</text><text class="small" x="173" y="364" id="compressor-label">—</text>
-          <text class="caption" x="32" y="395" data-key="compressor_temp">BT18<tspan x="32" dy="18" data-value="compressor_temp">—</tspan></text>
+          <text class="caption" x="169" y="333">Kompressor</text><text class="small" x="169" y="352" id="compressor-label">—</text>
+          <text class="caption" x="169" y="373" data-key="compressor_temp">BT18 · <tspan data-value="compressor_temp">—</tspan></text>
           <path d="M378 313H404L378 345H404Z" fill="var(--surface)" stroke="var(--warm)" stroke-width="2"/>
           <text class="small" x="410" y="327">Expansions-</text><text class="small" x="410" y="342">ventil</text>
           <rect class="equipment" x="217" y="398" width="106" height="42" rx="9"/>
           <path d="M228 408L242 430 255 408 268 430 281 408 294 430 311 408" fill="none" stroke="var(--hot)" stroke-width="2"/>
-          <text class="caption" x="270" y="387" text-anchor="middle">Kondensor</text>
+          <text class="caption" x="270" y="391" text-anchor="middle">Kondensor</text>
           <text class="section" x="28" y="473">VÄRME &amp; VARMVATTEN</text>
           <path class="pipe hot" d="M244 440V489H85V804H347"/>
           <path class="pipe cold" d="M436 804H474V456H295V440"/>
@@ -280,19 +280,17 @@
           <!-- Potable water is separate from the heating loop. -->
           <path d="M182 507V471H144" class="pipe hot"/>
           <path d="M144 471H114Q104 471 104 481V486M131 471V457M119 457H143" fill="none" stroke="var(--hot)" stroke-width="6" stroke-linecap="round"/>
-          <path d="M104 492Q94 505 104 507Q114 505 104 492" fill="var(--hot)"/>
-          <text class="caption" x="107" y="449">Varmvatten</text>
-          <path d="M236 590H219" stroke="var(--cold)" stroke-width="5"/>
-          <path d="M222 590L232 584V596Z" fill="var(--cold)"/>
+          <path d="M104 494Q94 507 104 509Q114 507 104 494" fill="var(--hot)"/>
+          <text class="caption" x="107" y="451">Varmvatten</text>
+          <path d="M308 580H219" stroke="var(--cold)" stroke-width="5"/>
+          <path d="M242 580L254 573V587Z" fill="var(--cold)"/>
           <text class="small" x="182" y="625" text-anchor="middle">Varmvattenberedare</text>
           <path class="radiator" d="M350 594V617Q350 623 356 623Q362 623 362 617V594Q362 588 368 588Q374 588 374 594V617Q374 623 380 623Q386 623 386 617V594Q386 588 392 588Q398 588 398 594V617Q398 623 404 623Q410 623 410 617V594Q410 588 416 588Q422 588 422 594V617Q422 623 428 623Q434 623 434 617V594"/>
           <text class="small" x="391" y="646" text-anchor="middle">Radiatorer / golvvärme</text>
           </g>
-          <path d="M320 686H234V746Q247 754 234 762V786" stroke="var(--surface)" fill="none" stroke-width="11"/>
-          <path d="M320 686H234V746Q247 754 234 762V786" stroke="var(--cold)" fill="none" stroke-width="4"/>
-          <path d="M266 686L276 680V692Z" fill="var(--cold)"/>
-          <text class="caption" x="325" y="691">Kallvatten in</text>
-          <text class="caption" x="325" y="711" data-key="cold_water" data-value="cold_water">—</text>
+          <path d="M307 776V689H322" fill="none" stroke="var(--cold)" stroke-width="5" stroke-linejoin="round"/>
+          <text class="caption" x="332" y="694">Kallvatten in</text>
+          <text class="caption" x="332" y="715" data-key="cold_water" data-value="cold_water">—</text>
           ${point('supply',310,492,'Framledning · BT2',151)}
           ${point('return',310,558,'Retur · BT3',151)}
           ${point('hot_water_top',40,498,'Varmvatten · BT7',156)}
