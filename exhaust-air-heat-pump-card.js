@@ -1,4 +1,4 @@
-/* Exhaust Air Heat Pump Card 1.2.0 — no dependencies. */
+/* Exhaust Air Heat Pump Card 1.3.0 — no dependencies. */
 (() => {
   const fields = {
     suction: ['Sugledning · BT17', '°C'], cold_water: ['Inkommande kallvatten', '°C'],
@@ -79,6 +79,13 @@
   };
   const modes = new Map([['NORMAL','Normal'], ['HEAT','Värme'], ['HOT WATER','Varmvatten'],
     ['OFF','Av'], ['COOLING','Kyla'], ['POOL','Pool']]);
+  const fanSettings = ['normal', '1', '2', '3', '4'];
+  for (const speed of fanSettings) {
+    const key = 'fan_' + speed;
+    editorLabels[key] = 'Exhaust fan setpoint (%) · ' + speed;
+    fields[key] = ['Fläktbörvärde · ' + speed, '%'];
+    statusDomains[key] = ['number', 'sensor'];
+  }
   const formatter = new Intl.NumberFormat('sv-SE', {maximumFractionDigits: 2});
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const point = (key, x, y, label, width = 142) => `<g class="reading" data-key="${key}" transform="translate(${x} ${y})"><rect width="${width}" height="63" rx="12"/><text class="label" x="13" y="21">${label}</text><text class="value" data-value="${key}" x="13" y="48">—</text></g>`;
@@ -172,6 +179,21 @@
           (legacy && new RegExp('_' + legacy + '(?:_\\d+)?$').test(id)));
         if (matches.length === 1) ids[key] = matches[0];
       }
+      // Only pair the active mode with presets from that fan's own device.
+      const fanDevice = registry?.[ids.fan]?.device_id;
+      const fanPrefix = ids.fan?.match(/^(?:sensor|select)\.(.+)_(?:fan_speed_current|fan_mode)(?:_\d+)?$/)?.[1];
+      if (ids.fan && registry?.[ids.fan]?.platform !== 'myuplink') {
+        const numbers = all.filter(id => id.startsWith('number.') && (fanDevice
+          ? registry[id]?.device_id === fanDevice
+          : !registry && fanPrefix && id.startsWith('number.' + fanPrefix + '_')));
+        for (const [index, speed] of fanSettings.entries()) {
+          const key = 'fan_' + speed;
+          if (ids[key]) continue;
+          const matches = numbers.filter(id => hasRegister(id, registry?.[id], 47265 - index) ||
+            id.endsWith('_exhaust_fan_speed_' + speed) || id === 'number.exhaust_fan_speed_' + speed);
+          if (matches.length === 1) ids[key] = matches[0];
+        }
+      }
       this.ids = ids;
       this.boundConfig = this.config;
       this.bindingSource = registry;
@@ -186,6 +208,15 @@
     num(key) {
       const raw = this.raw(key);
       return raw !== null && Number.isFinite(Number(raw)) ? Number(raw) : null;
+    }
+    fanReading() {
+      const mode = this.raw('fan')?.toUpperCase();
+      const speed = mode === 'NORMAL' ? 'normal' : mode?.match(/^FAN MODE ([1-4])$/)?.[1];
+      const key = speed ? 'fan_' + speed : 'fan';
+      const unit = this.state(key)?.attributes?.unit_of_measurement;
+      const value = !speed && this.isFanMode() ? null : this.num(key);
+      const valid = value !== null && value >= 0 && value <= 100 && (!unit || unit === '%');
+      return {percent: valid ? value : null, preset: Boolean(speed) && valid};
     }
     isFanMode() {
       const id = this.ids?.fan;
@@ -338,7 +369,8 @@
       const status = active ? 'I drift' : idle ? 'Av' : starting ? 'Startar' : stopping ? 'Stoppar' : this.text('compressor');
       const pumpOn = this.matches('circulation', ['1', 'on', 'running', 'på', 'i drift']);
       const pumpOff = this.matches('circulation', ['0', 'off', 'av']);
-      const fan = this.isFanMode() ? null : this.num('fan');
+      const {percent: fan, preset} = this.fanReading();
+      if (preset) root.querySelector('[data-value=fan]').textContent = formatter.format(fan) + ' %*';
       const validFan = fan !== null && fan >= 0 && fan <= 100;
       const fanLevel = validFan ? fan / 100 : 0;
       const fanMode = fan === null && this.raw('fan') !== null;
@@ -367,11 +399,12 @@
         .map(([,id]) => this._hass?.entities?.[id]?.platform).filter(Boolean));
       const source = [sources.has('nibe_heatpump') && 'NIBE Heat Pump',
         sources.has('myuplink') && 'myUplink kan vara fördröjt'].filter(Boolean);
-      if (fanMode) source.push('Fläktläge utan uppmätt procent');
+      if (preset) source.push('* Börvärde för fläktläge ' + this.text('fan') + ', inte uppmätt varvtal');
+      else if (fanMode) source.push('Fläktläge utan uppmätt procent');
       else if (validFan) source.push('Luftrörelse följer fläktprocenten');
       root.querySelector('#note').textContent = source.join(' · ');
       const list = root.querySelector('#bindings');
-      const rows = Object.keys(fields).map(key => {
+      const rows = Object.keys(fields).filter(key => !key.startsWith('fan_') || ids[key]).map(key => {
         const row = document.createElement('li');
         const id = ids[key];
         const status = this.text(key) === '—' || (key === 'fan' && !validFan && !fanMode) ? ' · saknar värde' : '';
