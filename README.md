@@ -75,3 +75,7 @@ Open [the smoke test](tests/card.html) from a local checkout in a browser. It di
 The red supply (BT2) and blue return (BT3) show the calculated supply target (`supply_target`, register 43009) and the difference BT2 − BT3. BT7 and BT6 sit next to the top and charging region of the tank.
 
 Arrows compare numerical readings to approximately five minutes ago. ↑ means rising, ↓ falling and → stable. The temperature threshold is 0.2 °C. Samples are held locally while the card is open. Missing data, long gaps or changing the mapped sensor restart the five-minute window. No recorder access is required.
+
+### Data age and arrow colors
+
+Red ↑ means rising, blue ↓ falling and gray → stable. Arrow size follows the value. The small green dot pulses when the newest temperature report is less than five minutes old and the mapped temperature inputs used for this check are available. If Home Assistant only exposes update times, the label says **Ändring** (last update). This is an indication of recent activity, not a guarantee that every sensor is fresh. Amber indicates older or incomplete data. Gray means disconnected or unknown. Age is recalculated every 30 seconds. Reduced motion and disabling animation stop the pulse.
