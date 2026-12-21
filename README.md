@@ -62,7 +62,9 @@ entities:
 
 The tap and blue inlet show the domestic water circuit. The tap symbol does not indicate flow. BT7 is tank temperature, not tap temperature. Map a separate inlet probe under `entities.cold_water`. The schematic hides missing BT16, BT17, BT18 and inlet readings.
 
-Only percentage readings drive the fan animation. A mode such as NORMAL does not imply a measured speed. Use BT3 from the same heating circuit as BT2. Keep the auxiliary heater status separate from its power in kW.
+The fan animation uses a direct percentage from myUplink when available. For a local F372, enable the current fan mode (43108) and the five exhaust fan settings (47265 through 47261). NORMAL and FAN MODE 1–4 select the corresponding setpoint from the same device. An asterisk marks a configured percentage rather than measured speed. Zero stops the animation. Missing or invalid settings leave the mode visible without animation.
+
+For manual mapping under `entities`, use `fan` for current mode or direct percentage and `fan_normal`, `fan_1`, `fan_2`, `fan_3`, `fan_4` for the percentage settings. The card only reads these values. Use BT3 from the same heating circuit as BT2. Keep the auxiliary heater status separate from its power in kW.
 
 BE1–BE3 are optional household current sensors for load monitoring. Zero readings are valid and can occur with no sensors connected. The card does not use them to estimate heat pump consumption. Use a dedicated W or kW meter for total_power. The card never controls load limiting.
 
