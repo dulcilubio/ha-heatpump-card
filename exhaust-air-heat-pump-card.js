@@ -1,6 +1,9 @@
-/* Exhaust Air Heat Pump Card 1.1.0 — no dependencies. */
+/* Exhaust Air Heat Pump Card 1.3.0 — no dependencies. */
 (() => {
   const fields = {
+    suction: ['Sugledning · BT17', '°C'], cold_water: ['Inkommande kallvatten', '°C'],
+    priority: ['Driftprioritet', ''], evaporator: ['Förångare · BT16', '°C'],
+    compressor_temp: ['Kompressortemperatur · BT18', '°C'],
     exhaust: ['Frånluft · BT20', '°C'], extract: ['Avluft · BT21', '°C'],
     fan: ['Fläkt', '%'], compressor: ['Kompressor', ''],
     supply: ['Framledning · BT2', '°C'], return: ['Retur · BT3', '°C'],
@@ -13,10 +16,12 @@
   const editorLabels = {
     name: 'Card title', theme: 'Color scheme', animation: 'Animate flow',
     alarm_entity: 'Alarm used to find sensors automatically',
+    suction: 'Suction line · BT17', cold_water: 'Incoming domestic cold water temperature',
+    priority: 'Operating priority', evaporator: 'Evaporator · BT16', compressor_temp: 'Compressor temperature · BT18',
     outdoor: 'Outdoor temperature · BT1',
     exhaust: 'Extract air before the evaporator · BT20',
     extract: 'Exhaust air after the evaporator · BT21',
-    fan: 'Current fan speed (%)',
+    fan: 'Fan speed (%) or operating mode',
     compressor: 'Compressor status',
     supply: 'Heating supply temperature · BT2',
     return: 'Heating return temperature · BT3',
@@ -26,16 +31,17 @@
     addition_state: 'Auxiliary heater status',
     circulation: 'Circulation pump status · GP1',
     total_power: 'Heat pump electrical power (W or kW)',
-    current_be1: 'Current · BE1',
-    current_be2: 'Current · BE2',
-    current_be3: 'Current · BE3',
+    current_be1: 'Household phase current · BE1',
+    current_be2: 'Household phase current · BE2',
+    current_be3: 'Household phase current · BE3',
     alarm: 'Alarm status',
   };
   const statusDomains = {
     compressor: ['sensor', 'binary_sensor'],
+    fan: ['sensor', 'number', 'select'],
     circulation: ['sensor', 'binary_sensor', 'switch'],
     addition_state: ['sensor', 'binary_sensor'],
-    alarm: ['binary_sensor'],
+    alarm: ['binary_sensor', 'sensor'],
   };
   const suffixes = {
     "exhaust": "exhaust_air_az30_bt20",
@@ -53,6 +59,26 @@
     "current_be2": "current_be2",
     "current_be3": "current_be3"
 };
+  // Register number and object ID after removal of register suffixes.
+  const local = {
+    suction: [40022, 'eb100_ep14_bt17_suction'],
+    exhaust: [40025, 'bt20_exhaust_air_temp_1'], extract: [40026, 'bt21_vented_air_temp_1'],
+    supply: [40008, 'bt2_supply_temp_s1'], return: [40012, 'eb100_ep14_bt3_return_temp'],
+    outdoor: [40004, 'bt1_outdoor_temperature'], hot_water: [40014, 'bt6_hw_load'],
+    hot_water_top: [40013, 'bt7_hw_top'], fan: [43108, 'fan_speed_current'],
+    compressor: [43427, 'compressor_state_ep14'], circulation: [43431, 'supply_pump_state_ep14'],
+    addition: [43084, 'int_el_add_power'], addition_state: [43091, 'int_el_add_state'],
+    current_be1: [40083, 'eb100_be1_current'], current_be2: [40081, 'eb100_be2_current'],
+    current_be3: [40079, 'eb100_be3_current'], priority: [43086, 'prio'],
+    evaporator: [40020, 'eb100_bt16_evaporator_temp'], compressor_temp: [40023, 'eb100_bt18_compressor_temp']
+  };
+  const hasRegister = (id, entry, number) => {
+    if (entry?.platform && entry.platform !== 'nibe_heatpump') return false;
+    return id.endsWith('_' + number) || (entry?.platform === 'nibe_heatpump' &&
+      String(entry.unique_id ?? '').split(/[^0-9]+/).at(-1) === String(number));
+  };
+  const modes = new Map([['NORMAL','Normal'], ['HEAT','Värme'], ['HOT WATER','Varmvatten'],
+    ['OFF','Av'], ['COOLING','Kyla'], ['POOL','Pool']]);
   const formatter = new Intl.NumberFormat('sv-SE', {maximumFractionDigits: 2});
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const point = (key, x, y, label, width = 142) => `<g class="reading" data-key="${key}" transform="translate(${x} ${y})"><rect width="${width}" height="63" rx="12"/><text class="label" x="13" y="21">${label}</text><text class="value" data-value="${key}" x="13" y="48">—</text></g>`;
@@ -102,7 +128,7 @@
               selector: {entity: {filter: [{domain: statusDomains[name] ?? ['sensor']}]}},
             })),
           },
-          {name: 'alarm_entity', selector: {entity: {filter: [{domain: ['binary_sensor']}]} }},
+          {name: 'alarm_entity', selector: {entity: {filter: [{domain: ['binary_sensor', 'sensor']}]} }},
         ],
         computeLabel: field => editorLabels[field.name],
         computeHelper: field => field.name === 'alarm_entity'
@@ -114,27 +140,36 @@
       this._hass = hass;
       this.update();
     }
-    getCardSize() { return Math.ceil(((this.clientWidth || 450) * 800 / 540 + 245) / 50); }
+    getCardSize() { return Math.ceil(((this.clientWidth || 450) * 870 / 540 + 245) / 50); }
     getGridOptions() { return {columns: 12, rows: 'auto', min_columns: 9}; }
     resolve() {
       const states = this._hass?.states ?? {};
       const registry = this._hass?.entities;
-      const configuredAlarm = this.config.entities.alarm ?? this.config.alarm_entity;
-      const alarmCandidates = configuredAlarm ? [] : Object.keys(registry ?? states)
-        .filter(id => /^binary_sensor\..*f372.*_alarm(?:_\d+)?$/.test(id));
-      const alarmId = configuredAlarm ?? (alarmCandidates.length === 1 ? alarmCandidates[0] : undefined);
-      const device = registry?.[alarmId]?.device_id;
-      if (this.bindingSource === registry && this.boundConfig === this.config && registry) return this.ids;
-      const ids = {alarm: alarmId, ...this.config.entities};
-      const prefix = alarmId?.replace(/^binary_sensor\./, '').replace(/_alarm(?:_\d+)?$/, '');
-      // Match sensors on the selected device, or use its naming prefix when no registry is available.
-      const candidates = device
-        ? Object.entries(registry).filter(([id, e]) => id.startsWith('sensor.') && e.device_id === device).map(([id]) => id)
-        : prefix ? Object.keys(states).filter(id => id.startsWith(`sensor.${prefix}_`)) : [];
-      for (const [key, suffix] of Object.entries(suffixes)) {
+      if (registry && this.bindingSource === registry && this.boundConfig === this.config) return this.ids;
+      const all = Object.keys(registry ?? states);
+      const explicit = this.config.entities;
+      const configuredAlarm = explicit.alarm || this.config.alarm_entity;
+      const anchors = Object.entries(explicit).filter(([key]) => key !== 'total_power')
+        .map(([,id]) => registry?.[id]?.device_id).filter(Boolean);
+      const devices = new Set(anchors);
+      const candidates = all.filter(id => /^(binary_sensor|sensor)\./.test(id) &&
+        (/f372.*_alarm(?:_\d+)?$/.test(id) || (registry?.[id]?.platform === 'nibe_heatpump' &&
+          hasRegister(id, registry[id], 45001))) &&
+        (!devices.size || devices.has(registry?.[id]?.device_id)));
+      const alarm = configuredAlarm || (devices.size <= 1 && candidates.length === 1 ? candidates[0] : undefined);
+      const ids = {alarm, ...explicit};
+      const device = registry?.[alarm]?.device_id || (devices.size === 1 ? anchors[0] : undefined);
+      const prefix = alarm?.split('.')[1]?.replace(/_alarm(?:_\d+)?$/, '');
+      const sensors = all.filter(id => id.startsWith('sensor.') && (device
+        ? registry[id]?.device_id === device
+        : prefix && id.startsWith('sensor.' + prefix + '_')));
+      for (const [key, [number, suffix]] of Object.entries(local)) {
         if (ids[key]) continue;
-        const pattern = new RegExp(`_${suffix}(?:_\\d+)?$`);
-        const matches = candidates.filter(id => pattern.test(id));
+        const byNumber = sensors.filter(id => hasRegister(id, registry?.[id], number));
+        const legacy = suffixes[key];
+        const matches = byNumber.length ? byNumber : sensors.filter(id =>
+          id.endsWith('_' + suffix) || id === 'sensor.' + suffix ||
+          (legacy && new RegExp('_' + legacy + '(?:_\\d+)?$').test(id)));
         if (matches.length === 1) ids[key] = matches[0];
       }
       this.ids = ids;
@@ -152,7 +187,17 @@
       const raw = this.raw(key);
       return raw !== null && Number.isFinite(Number(raw)) ? Number(raw) : null;
     }
+    isFanMode() {
+      const id = this.ids?.fan;
+      return Boolean(id && (id.startsWith('select.') ||
+        hasRegister(id, this._hass?.entities?.[id], 43108) ||
+        this.state('fan')?.attributes?.device_class === 'enum'));
+    }
     text(key) {
+      if (key === 'priority' || (key === 'fan' && (this.isFanMode() || this.num(key) === null))) {
+        const value = this.raw(key);
+        return value ? modes.get(value.toUpperCase()) ?? value : '—';
+      }
       if (['compressor', 'alarm', 'circulation', 'addition_state'].includes(key)) {
         return this.raw(key) === null ? '—' : this._hass?.formatEntityState?.(this.state(key)) ?? this.raw(key);
       }
@@ -180,15 +225,15 @@
         footer{border-top:1px solid var(--line);padding:14px 24px 18px;font-size:11px;color:var(--muted)}.legend{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:10px}.legend i{width:16px;height:3px;display:inline-block;vertical-align:middle;margin-right:5px;border-radius:2px}.note{line-height:1.5}.demo{color:var(--warm)}[hidden]{display:none!important}[role=button]{cursor:pointer}button{font:inherit;border:0;color:inherit}
         .comp-symbol{fill:var(--muted)}.compressor-on .comp-symbol{fill:var(--hot)}
         .meters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.meter{background:var(--panel);padding:6px 9px;border-radius:8px}.meter b{margin-left:4px;color:var(--ink)}
-        #current-note{margin-bottom:8px}.pill.heating{color:var(--hot)}details{margin:8px 0}summary{cursor:pointer}ul{padding-left:16px;overflow-wrap:anywhere}
+        .pill.heating{color:var(--hot)}details{margin:8px 0}summary{cursor:pointer}ul{padding-left:16px;overflow-wrap:anywhere}
         [role=button]:focus-visible{outline:2px solid var(--cold);outline-offset:2px}
         @keyframes travel{to{stroke-dashoffset:-46}}@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.flow,.fan-blades{animation:none!important}}@media(max-width:420px){header{padding:18px 18px 0}h2{font-size:21px}.status{margin-left:18px;margin-right:18px}footer{padding-left:18px;padding-right:18px}}
       </style>
       <ha-card data-theme="${esc(this.config.theme)}">
         <header><div><h2>${esc(this.config.name)}</h2></div><div class="outdoor" data-key="outdoor"><span>Utomhus</span><b data-value="outdoor">—</b></div></header>
         <div class="status"><span class="pill" id="compressor-status" data-key="compressor">Kompressor · —</span><span class="pill" data-key="addition">Elpatron · <b data-value="addition">—</b></span><span class="pill" id="alarm-status" data-key="alarm">Larm · —</span></div>
-        <svg viewBox="0 0 540 800" aria-label="Schematisk frånluftvärmepump med tre kretsar">
-          <path class="house" d="M42 116L270 23 498 116V773H42Z"/>
+        <svg viewBox="0 0 540 870" aria-label="Schematisk frånluftvärmepump med tre kretsar">
+          <path class="house" d="M42 116L270 23 498 116V850H42Z"/>
           <path d="M418 81V43H447V94" fill="none" stroke="var(--line)" stroke-width="5"/>
           <text class="section" x="28" y="37">VENTILATION</text>
           <path class="pipe warm" d="M138 133V176H215"/>
@@ -203,6 +248,8 @@
           <rect class="equipment" x="211" y="154" width="118" height="45" rx="9"/>
           <path d="M221 185L238 165 251 185 264 165 277 185 290 165 303 185 318 165" fill="none" stroke="var(--cold)" stroke-width="2"/>
           <text class="caption" x="270" y="145" text-anchor="middle">Förångare</text>
+          <text class="caption" text-anchor="middle" x="270" y="106" data-key="evaporator">BT16<tspan x="270" dy="18" data-value="evaporator">—</tspan></text>
+          <text class="small" x="126" y="300" data-key="suction">Sugledning BT17 · <tspan data-value="suction">—</tspan></text>
           <text class="section" x="28" y="260">KÖLDMEDIUM</text>
           <path class="pipe cold" d="M235 199V279H123V324"/>
           <path class="pipe refrigerant flow" d="M235 199V279H123V324"/>
@@ -215,37 +262,51 @@
           <circle class="comp-ring" cx="123" cy="352" r="30"/>
           <path d="M107 367V338L140 352Z" class="comp-symbol"/>
           <text class="caption" x="173" y="343">Kompressor</text><text class="small" x="173" y="364" id="compressor-label">—</text>
+          <text class="caption" x="32" y="395" data-key="compressor_temp">BT18<tspan x="32" dy="18" data-value="compressor_temp">—</tspan></text>
           <path d="M378 313H404L378 345H404Z" fill="var(--surface)" stroke="var(--warm)" stroke-width="2"/>
           <text class="small" x="410" y="327">Expansions-</text><text class="small" x="410" y="342">ventil</text>
           <rect class="equipment" x="217" y="398" width="106" height="42" rx="9"/>
           <path d="M228 408L242 430 255 408 268 430 281 408 294 430 311 408" fill="none" stroke="var(--hot)" stroke-width="2"/>
           <text class="caption" x="270" y="387" text-anchor="middle">Kondensor</text>
           <text class="section" x="28" y="473">VÄRME &amp; VARMVATTEN</text>
-          <path class="pipe hot" d="M244 440V489H85V748H347"/>
-          <path class="pipe cold" d="M436 748H474V456H295V440"/>
-          <path class="pipe water flow" d="M244 440V489H85V748H347"/>
-          <path class="pipe water flow" d="M436 748H474V456H295V440"/>
-          <path class="pipe hot" d="M85 722H150"/>
-          <path class="pipe cold" d="M214 722H258V456H295"/>
-          <g transform="translate(0 140)"><rect x="145" y="507" width="75" height="96" rx="28" fill="var(--panel)" stroke="var(--warm)" stroke-width="2"/>
+          <path class="pipe hot" d="M244 440V489H85V804H347"/>
+          <path class="pipe cold" d="M436 804H474V456H295V440"/>
+          <path class="pipe water flow" d="M244 440V489H85V804H347"/>
+          <path class="pipe water flow" d="M436 804H474V456H295V440"/>
+          <path class="pipe hot" d="M85 754H150"/>
+          <path class="pipe cold" d="M214 754H258V456H295"/>
+          <g transform="translate(0 196)"><rect x="145" y="507" width="75" height="96" rx="28" fill="var(--panel)" stroke="var(--warm)" stroke-width="2"/>
           <path d="M157 582C192 582 190 560 207 560M157 561C192 561 190 539 207 539" fill="none" stroke="var(--hot)" stroke-width="3"/>
-          <path d="M177 506V496H191V506" fill="none" stroke="var(--warm)" stroke-width="3"/>
+          <!-- Potable water is separate from the heating loop. -->
+          <path d="M182 507V471H144" class="pipe hot"/>
+          <path d="M144 471H114Q104 471 104 481V486M131 471V457M119 457H143" fill="none" stroke="var(--hot)" stroke-width="6" stroke-linecap="round"/>
+          <path d="M104 492Q94 505 104 507Q114 505 104 492" fill="var(--hot)"/>
+          <text class="caption" x="107" y="449">Varmvatten</text>
+          <path d="M236 590H219" stroke="var(--cold)" stroke-width="5"/>
+          <path d="M222 590L232 584V596Z" fill="var(--cold)"/>
           <text class="small" x="182" y="625" text-anchor="middle">Varmvattenberedare</text>
           <path class="radiator" d="M350 594V617Q350 623 356 623Q362 623 362 617V594Q362 588 368 588Q374 588 374 594V617Q374 623 380 623Q386 623 386 617V594Q386 588 392 588Q398 588 398 594V617Q398 623 404 623Q410 623 410 617V594Q410 588 416 588Q422 588 422 594V617Q422 623 428 623Q434 623 434 617V594"/>
           <text class="small" x="391" y="646" text-anchor="middle">Radiatorer / golvvärme</text>
-          </g>${point('supply',310,492,'Framledning · BT2',151)}
+          </g>
+          <path d="M320 686H234V746Q247 754 234 762V786" stroke="var(--surface)" fill="none" stroke-width="11"/>
+          <path d="M320 686H234V746Q247 754 234 762V786" stroke="var(--cold)" fill="none" stroke-width="4"/>
+          <path d="M266 686L276 680V692Z" fill="var(--cold)"/>
+          <text class="caption" x="325" y="691">Kallvatten in</text>
+          <text class="caption" x="325" y="711" data-key="cold_water" data-value="cold_water">—</text>
+          ${point('supply',310,492,'Framledning · BT2',151)}
           ${point('return',310,558,'Retur · BT3',151)}
           ${point('hot_water_top',40,498,'Varmvatten · BT7',156)}
           ${point('hot_water',40,564,'Laddning · BT6',156)}
         </svg>
         <footer><div class="meters" aria-label="Effekt och ström">
+          <div class="meter" data-key="priority" hidden>Prioritet <b data-value="priority"></b></div>
           <div class="meter" data-key="total_power" hidden>Pumpens eleffekt <b data-value="total_power">—</b></div>
           <div class="meter" data-key="addition_state" hidden>Eltillsatsstatus <b data-value="addition_state">—</b></div>
           <div class="meter" data-key="circulation" hidden>Cirkulation GP1 <b id="pump-status">—</b></div>
-          <div class="meter" data-key="current_be1" hidden>BE1 <b data-value="current_be1">—</b></div>
-          <div class="meter" data-key="current_be2" hidden>BE2 <b data-value="current_be2">—</b></div>
-          <div class="meter" data-key="current_be3" hidden>BE3 <b data-value="current_be3">—</b></div>
-        </div><div class="note" id="current-note" hidden>BE1–BE3 visar 0 A. Kontrollera strömkännarna innan värdena används.</div><div class="legend"><span><i style="background:var(--warm)"></i>Varm luft</span><span><i style="background:var(--hot)"></i>Varm sida</span><span><i style="background:var(--cold)"></i>Kallare sida</span></div><div class="note" id="note"></div><details><summary>Sensorkopplingar</summary><ul id="bindings"></ul></details><div class="note">Principbild · separata kretsar · tryck på ett värde för detaljer</div></footer>
+          <div class="meter" data-key="current_be1" hidden>Hus BE1 <b data-value="current_be1">—</b></div>
+          <div class="meter" data-key="current_be2" hidden>Hus BE2 <b data-value="current_be2">—</b></div>
+          <div class="meter" data-key="current_be3" hidden>Hus BE3 <b data-value="current_be3">—</b></div>
+        </div><div class="legend"><span><i style="background:var(--warm)"></i>Varm luft</span><span><i style="background:var(--hot)"></i>Varm sida</span><span><i style="background:var(--cold)"></i>Kallare sida</span></div><div class="note" id="note"></div><details><summary>Sensorkopplingar</summary><ul id="bindings"></ul></details><div class="note">Principbild · separata kretsar · tryck på ett värde för detaljer</div></footer>
       </ha-card>`;
     }
     update() {
@@ -259,6 +320,9 @@
       for (const el of root.querySelectorAll('[data-key]')) {
         const key = el.dataset.key;
         const exists = Boolean(this.state(key));
+        if (key === 'cold_water' || key === 'suction' || key === 'compressor_temp' || key === 'evaporator') {
+          el.style.display = this.num(key) === null ? 'none' : '';
+        }
         el.dataset.missing = String(this.text(key) === '—');
         el.setAttribute('aria-label', `${fields[key][0]}: ${this.text(key)}`);
         if (exists) {
@@ -276,10 +340,11 @@
       const status = active ? 'I drift' : idle ? 'Av' : starting ? 'Startar' : stopping ? 'Stoppar' : this.text('compressor');
       const pumpOn = this.matches('circulation', ['1', 'on', 'running', 'på', 'i drift']);
       const pumpOff = this.matches('circulation', ['0', 'off', 'av']);
-      const fan = this.num('fan');
+      const fan = this.isFanMode() ? null : this.num('fan');
       const validFan = fan !== null && fan >= 0 && fan <= 100;
       const fanLevel = validFan ? fan / 100 : 0;
-      if (!validFan) root.querySelector('[data-value=fan]').textContent = '—';
+      const fanMode = fan === null && this.raw('fan') !== null;
+      if (!validFan && !fanMode) root.querySelector('[data-value=fan]').textContent = '—';
       card.style.setProperty('--air-period', `${3.8 - 2.8 * fanLevel}s`);
       card.style.setProperty('--fan-period', `${4.6 - 3.8 * fanLevel}s`);
       card.classList.toggle('air-on', fanLevel > 0);
@@ -294,16 +359,24 @@
       root.querySelector('#pump-status').textContent = pumpOn ? 'På' : pumpOff ? 'Av' : this.text('circulation');
       const alarm = this.raw('alarm');
       const alarmEl = root.querySelector('#alarm-status');
-      alarmEl.textContent = alarm === 'on' ? 'Aktivt larm' : alarm === 'off' ? 'Inga larm' : 'Larm · —';
-      alarmEl.classList.toggle('danger', alarm === 'on');
+      const code = alarm && /^\d+(?:\.0+)?$/.test(alarm) ? Number(alarm) : null;
+      const danger = alarm === 'on' || code > 0;
+      alarmEl.textContent = danger ? (code ? 'Larm · ' + code : 'Aktivt larm')
+        : alarm === 'off' || code === 0 ? 'Inga larm' : 'Larm · —';
+      alarmEl.classList.toggle('danger', danger);
       for (const el of root.querySelectorAll('.meter')) el.hidden = !ids[el.dataset.key];
-      root.querySelector('#current-note').hidden = !['current_be1', 'current_be2', 'current_be3'].every(key => this.num(key) === 0);
-      root.querySelector('#note').textContent = 'Luftrörelse följer fläktprocenten · myUplink kan vara fördröjt.';
+      const sources = new Set(Object.entries(ids).filter(([key]) => key !== 'total_power')
+        .map(([,id]) => this._hass?.entities?.[id]?.platform).filter(Boolean));
+      const source = [sources.has('nibe_heatpump') && 'NIBE Heat Pump',
+        sources.has('myuplink') && 'myUplink kan vara fördröjt'].filter(Boolean);
+      if (fanMode) source.push('Fläktläge utan uppmätt procent');
+      else if (validFan) source.push('Luftrörelse följer fläktprocenten');
+      root.querySelector('#note').textContent = source.join(' · ');
       const list = root.querySelector('#bindings');
       const rows = Object.keys(fields).map(key => {
         const row = document.createElement('li');
         const id = ids[key];
-        const status = this.text(key) === '—' || (key === 'fan' && !validFan) ? ' · saknar värde' : '';
+        const status = this.text(key) === '—' || (key === 'fan' && !validFan && !fanMode) ? ' · saknar värde' : '';
         row.textContent = `${fields[key][0]} · ${id ? id + status : 'ingen entitet matchad'}`;
         return row;
       });
