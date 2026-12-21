@@ -69,3 +69,9 @@ For manual mapping under `entities`, use `fan` for current mode or direct percen
 BE1–BE3 are optional household current sensors for load monitoring. Zero readings are valid and can occur with no sensors connected. The card does not use them to estimate heat pump consumption. Use a dedicated W or kW meter for total_power. The card never controls load limiting.
 
 Open [the smoke test](tests/card.html) from a local checkout in a browser. It displays PASS after checking simulated local and myUplink data, manual overrides and device isolation.
+
+### Temperature placement and trends
+
+The red supply (BT2) and blue return (BT3) show the calculated supply target (`supply_target`, register 43009) and the difference BT2 − BT3. BT7 and BT6 sit next to the top and charging region of the tank.
+
+Arrows compare numerical readings to approximately five minutes ago. ↑ means rising, ↓ falling and → stable. The temperature threshold is 0.2 °C. Samples are held locally while the card is open. Missing data, long gaps or changing the mapped sensor restart the five-minute window. No recorder access is required.
