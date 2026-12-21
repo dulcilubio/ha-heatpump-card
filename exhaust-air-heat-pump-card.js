@@ -1,4 +1,4 @@
-/* Exhaust Air Heat Pump Card 1.3.1 — no dependencies. */
+/* Exhaust Air Heat Pump Card 1.4.0 — no dependencies. */
 (() => {
   const fields = {
     supply_target: ['Beräknad framledning', '°C'],
@@ -15,6 +15,9 @@
     current_be1: ['BE1', 'A'], current_be2: ['BE2', 'A'], current_be3: ['BE3', 'A']
   };
   const editorLabels = {
+    show_controls: 'Show control panel', heat_entity: 'Heating curve offset (steps)',
+    water_entity: 'Hot water comfort mode', fan_entity: 'Fan mode control',
+    price_entity: 'Smart Price Adaption heating offset (read only)',
     supply_target: 'Calculated supply temperature · S1',
     name: 'Card title', theme: 'Color scheme', animation: 'Animate flow',
     alarm_entity: 'Alarm used to find sensors automatically',
@@ -115,6 +118,9 @@
         animation: config.animation ?? true, entities};
       if (!['auto', 'dark', 'light'].includes(this.config.theme)) throw new Error('Välj auto, dark eller light.');
       this.history = new Map();
+      this.resetWindow();
+      this.panelSignature = null;
+      this.feedback = '';
       this.inputs = null;
       this.build();
       this.update();
@@ -139,6 +145,9 @@
               selector: {entity: {filter: [{domain: statusDomains[name] ?? ['sensor']}]}},
             })),
           },
+          {name:'show_controls',selector:{boolean:{}},default:false},
+          ...Object.entries({heat_entity:'number',water_entity:'select',fan_entity:'select',price_entity:'sensor'})
+            .map(([name,domain]) => ({name,selector:{entity:{filter:[{domain:[domain]}]}}})),
           {name: 'alarm_entity', selector: {entity: {filter: [{domain: ['binary_sensor', 'sensor']}]} }},
         ],
         computeLabel: field => editorLabels[field.name],
@@ -246,13 +255,187 @@
       const node=e.target.closest('[data-key]');const id=node && this.ids?.[node.dataset.key];
       if(id && this.state(node.dataset.key)) this.dispatchEvent(new CustomEvent('hass-more-info',{bubbles:true,composed:true,detail:{entityId:id}}));
     }
+    controls() {
+      if (this.config?.show_controls !== true) return [];
+      const rows = [];
+      for (const [key,label,domain] of [['heat_entity','Värmejustering','number'],
+          ['water_entity','Varmvatten','select'],['fan_entity','Ventilation','select']]) {
+        const id = this.config[key];
+        if (!id || !new RegExp('^' + domain + '\\.[a-z0-9_]+$').test(id)) continue;
+        const state = this._hass?.states?.[id];
+        const attr = state?.attributes ?? {};
+        const current = state?.state;
+        const options = Array.isArray(attr.options) ? attr.options : [];
+        const valid = this._hass?.connected !== false && !!current &&
+          !['unknown','unavailable'].includes(current) && (domain === 'select'
+            ? options.includes(current)
+            : [attr.min,attr.max,attr.step,Number(current)].every(Number.isFinite) &&
+              attr.step > 0 && +current >= attr.min && +current <= attr.max);
+        rows.push({key,label,id,domain,current,options,attr,valid});
+      }
+      return rows;
+    }
+    controlLabel(value) {
+      return new Map([['NORMAL','Normal'],['ECONOMY','Ekonomi'],['LUXURY','Lyx'],
+        ['SMART CONTROL','Smart']]).get(value) ?? value.replace(/^FAN MODE /,'');
+    }
+    renderControls() {
+      const panel = this.shadowRoot.querySelector('#controls');
+      if (!panel) return;
+      const rows = this.controls();
+      panel.hidden = !rows.length;
+      if (!rows.length) return;
+      const price = this._hass?.states?.[this.config.price_entity];
+      const signature = JSON.stringify([rows.map(r => [r.id,r.current,r.options,r.valid,r.attr.min,r.attr.max,r.attr.step]),
+        price?.state, this.pending, this.feedback]);
+      if (this.panelSignature === signature) return;
+      this.panelSignature = signature;
+      panel.innerHTML = '<h3>Styrning</h3>';
+      for (const r of rows) {
+        const row = document.createElement('div');
+        row.className = 'ctrl-row';
+        const title = document.createElement('div');
+        title.textContent = r.label;
+        row.append(title);
+        const group = document.createElement('div');
+        group.className = 'ctrl-buttons';
+        group.setAttribute('role','group');
+        group.setAttribute('aria-label',r.label);
+        const button = (text,value,selected,disabled) => {
+          const el = document.createElement('button');
+          el.type = 'button';
+          el.textContent = text;
+          el.disabled = !!this.pending || disabled;
+          if (r.domain === 'select') el.setAttribute('aria-pressed',String(selected));
+          else el.setAttribute('aria-label',text === '+' ? 'Höj ett steg' : 'Sänk ett steg');
+          el.addEventListener('click', () => this.sendControl(r,value));
+          group.append(el);
+        };
+        if (!r.valid) group.textContent = 'Ej tillgänglig';
+        else if (r.domain === 'number') {
+          const n = Number(r.current), step = r.attr.step;
+          button('−',-1,false,n - step < r.attr.min);
+          const output = document.createElement('strong');
+          output.textContent = formatter.format(n) + ' steg';
+          group.append(output);
+          button('+',1,false,n + step > r.attr.max);
+        } else {
+          for (const option of r.options) button(this.controlLabel(option),option,option === r.current,false);
+        }
+        row.append(group);
+        panel.append(row);
+        if (r.domain === 'number' && price?.state && Number.isFinite(Number(price.state))) {
+          const info = document.createElement('small');
+          info.textContent = 'Smart Price Adaption · värmepåverkan ' + (this._hass.formatEntityState?.(price) ?? price.state);
+          panel.append(info);
+        }
+      }
+      const note = document.createElement('small');
+      note.setAttribute('role','status');
+      note.textContent = this.pending ? 'Väntar på pumpen…' : this.feedback || '';
+      panel.append(note);
+    }
+    async sendControl(previous,choice) {
+      const row = this.controls().find(r => r.id === previous.id && r.key === previous.key);
+      if (this.pending || !row?.valid || row.current !== previous.current) return;
+      let service, data;
+      if (row.domain === 'number') {
+        if (![1,-1].includes(choice)) return;
+        const value = Number((Number(row.current) + choice * row.attr.step).toFixed(6));
+        if (value < row.attr.min || value > row.attr.max) return;
+        service = 'set_value';
+        data = {value};
+      } else {
+        if (!row.options.includes(choice) || row.current === choice) return;
+        service = 'select_option';
+        data = {option:choice};
+      }
+      this.pending = true;
+      this.feedback = '';
+      this.renderControls();
+      try {
+        await this._hass.callService(row.domain, service, {entity_id:row.id, ...data});
+        this.feedback = 'Kommando skickat. Visar rapporterat läge.';
+      } catch {
+        this.feedback = 'Kunde inte ändra inställningen. Kontrollera anslutning och behörighet.';
+      } finally {
+        this.pending = false;
+        this.renderControls();
+      }
+    }
+    resetWindow() {
+      this.windowKey = null;
+      this.requestToken = null;
+      this.history?.clear();
+      this.inputs = null;
+    }
+    loadHistory(now) {
+      if (!this.isConnected || !this._hass?.callApi || this._hass.connected === false ||
+          document.visibilityState === 'hidden') return;
+      const keys = Object.keys(fields).filter(k => fields[k][1] && this.ids[k] && this.state(k));
+      if (!keys.length) return;
+      const ids = [...new Set(keys.map(k => this.ids[k]))];
+      const signature = JSON.stringify(ids);
+      if (this.windowKey === signature) return;
+      this.windowKey = signature;
+      const token = this.requestToken = {};
+      const start = now - 300000;
+      const from = new Date(start - 2000).toISOString();
+      const query = new URLSearchParams({filter_entity_id: ids.join(','), end_time:new Date(now).toISOString()});
+      this.historyRequest = this._hass.callApi('GET','history/period/' + from + '?' + query)
+        .then(groups => {
+          if (this.requestToken !== token || !this.isConnected || !Array.isArray(groups)) return;
+          const byId = new Map(groups.filter(g => g?.length).map(g => [g[0].entity_id,g]));
+          const at = (id,time) => byId.get(id)?.findLast(e => Date.parse(e.last_updated || e.last_changed) <= time);
+          for (const key of keys) {
+            if (key.startsWith('fan_')) continue;
+            const id = this.ids[key], series = this.history.get(key);
+            if (!series || !byId.has(id) || series.points[0]?.time > now) continue;
+            const times = new Set([start]);
+            const sources = key === 'fan' ? [id,...fanSettings.map(s => this.ids['fan_' + s])] : [id];
+            for (const src of sources) for (const row of byId.get(src) ?? []) {
+              const time = Date.parse(row.last_updated || row.last_changed);
+              if (time > start && time < now) times.add(time);
+            }
+            const points = [];
+            for (const time of [...times].sort((a,b) => a-b)) {
+              let row = at(id,time);
+              if (key === 'fan') {
+                const mode = row?.state?.toUpperCase();
+                const speed = mode === 'NORMAL' ? 'normal' : mode?.match(/^FAN MODE ([1-4])$/)?.[1];
+                if (speed) row = at(this.ids['fan_' + speed],time);
+                else if (this.isFanMode()) row = undefined;
+              }
+              const value = Number(row?.state);
+              const unit = row?.attributes?.unit_of_measurement;
+              if (!row?.state?.trim() || !Number.isFinite(value) || value === -32768 ||
+                  (unit && unit !== series.unit) || (key === 'fan' && (value < 0 || value > 100))) {
+                points.length = 0;
+              } else points.push({time,value});
+            }
+            series.points = points.concat(series.points);
+          }
+          this.inputs = null;
+          this.update();
+        }).catch(() => { /* Recorder is optional. Keep sampling live readings. */ });
+    }
     connectedCallback() {
+      this.resume ??= () => {
+        if (document.visibilityState === 'hidden') return;
+        this.resetWindow();
+        this.update();
+      };
+      document.addEventListener('visibilitychange',this.resume);
+      this.inputs = null;
+      this.update();
       if (!this.clock) this.clock = setInterval(() => {
         this.inputs = null;
         this.update();
       }, 30000);
     }
     disconnectedCallback() {
+      document.removeEventListener('visibilitychange',this.resume);
+      this.resetWindow();
       clearInterval(this.clock);
       this.clock = null;
       this.history?.clear();
@@ -318,6 +501,15 @@
         @keyframes pulse-data{0%,100%{box-shadow:0 0 0 0 rgba(34,173,117,0)}50%{box-shadow:0 0 0 4px rgba(34,173,117,.2)}}
         .trend{color:var(--muted);fill:currentColor}
         .trend.up{color:#e44740}.trend.down{color:#2487ed}
+        #controls{margin:16px 0;padding:14px;background:var(--panel);border-radius:16px;color:var(--ink)}
+        #controls h3{margin:0 0 12px;font-size:16px}
+        .ctrl-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14px;margin-top:12px}
+        .ctrl-buttons{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+        .ctrl-buttons strong{min-width:66px;text-align:center}
+        .ctrl-buttons button{font:inherit;font-weight:550;min-height:40px;min-width:38px;padding:0 9px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+        .ctrl-buttons button[aria-pressed=true]{background:var(--ink);color:var(--surface)}
+        .ctrl-buttons button:disabled{opacity:.55;cursor:default}
+        #controls small:not(:empty){display:block;color:var(--muted);margin-top:8px;font-size:12px}
         header{padding:24px 24px 0;display:flex;justify-content:space-between;align-items:center;gap:12px}h2{font-size:23px;letter-spacing:-.7px;line-height:1.2;margin:5px 0 0;font-weight:650}.eyebrow{font-size:10px;letter-spacing:2px;color:var(--muted);text-transform:uppercase}
         .outdoor{padding:9px 12px;background:var(--panel);border-radius:12px;font-size:17px;white-space:nowrap}.outdoor > span{display:block;color:var(--muted);font-size:10px;margin-bottom:3px}
         .status{margin:16px 24px 0;display:flex;gap:8px;flex-wrap:wrap;font-size:12px}.pill{padding:6px 10px;background:var(--panel);border-radius:8px;color:var(--muted)}.pill.running{color:var(--green)}.pill.danger{color:var(--hot)}
@@ -411,7 +603,7 @@
           <div class="meter" data-key="current_be1" hidden>Hus BE1 <b data-value="current_be1">—</b></div>
           <div class="meter" data-key="current_be2" hidden>Hus BE2 <b data-value="current_be2">—</b></div>
           <div class="meter" data-key="current_be3" hidden>Hus BE3 <b data-value="current_be3">—</b></div>
-        </div><div class="legend"><span><i style="background:var(--warm)"></i>Varm luft</span><span><i style="background:var(--hot)"></i>Varm sida</span><span><i style="background:var(--cold)"></i>Kallare sida</span></div><div class="note" id="note"></div><details><summary>Sensorkopplingar</summary><ul id="bindings"></ul></details><div class="note">Principbild · separata kretsar · tryck på ett värde för detaljer</div></footer>
+        </div><div class="legend"><span><i style="background:var(--warm)"></i>Varm luft</span><span><i style="background:var(--hot)"></i>Varm sida</span><span><i style="background:var(--cold)"></i>Kallare sida</span></div><div class="note" id="note"></div><section id="controls" hidden></section><details><summary>Sensorkopplingar</summary><ul id="bindings"></ul></details><div class="note">Principbild · separata kretsar · tryck på ett värde för detaljer</div></footer>
       </ha-card>`;
     }
     update() {
@@ -419,7 +611,10 @@
       const root=this.shadowRoot, card=root.querySelector('ha-card');
       const ids = this.resolve();
       const now = Date.now();
-      if (this.lastConnection !== this._hass?.connected) this.inputs = null;
+      this.renderControls();
+      if (this.lastConnection !== this._hass?.connected || now - this.lastTick > 90000) this.resetWindow();
+      this.lastTick = now;
+      this.loadHistory(now);
       this.lastConnection = this._hass?.connected;
       const inputs = Object.keys(fields).map(key => [ids[key], this.state(key)]);
       if (this.inputs?.every(([id, state], i) => id === inputs[i][0] && state === inputs[i][1])) return;
