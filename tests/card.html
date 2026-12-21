@@ -85,5 +85,14 @@ render(presets, {}, false);
 check(card.fanReading().percent === 60, 'prefix fallback');
 render(cloud);
 check(card.fanReading().percent === 65 && !card.fanReading().preset, 'direct myUplink');
+render(local);
+card.history.clear();
+check(card.trend('supply', 20, 0) === '', 'warm-up');
+for (let time = 30000; time < 300000; time += 30000) card.trend('supply', 20, time);
+check(card.trend('supply', 20.2, 300000) === '↑', 'rising');
+check(card.trend('supply', 20.1, 330000) === '→', 'steady');
+check(card.trend('supply', 19.7, 360000) === '↓', 'falling');
+check(card.trend('supply', null, 390000) === '', 'missing');
+check(card.trend('supply', 19, 420000) === '', 'restart');
 document.body.append('PASS');
 </script>
