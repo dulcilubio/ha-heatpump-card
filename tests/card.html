@@ -114,5 +114,43 @@ for (const [value, direction] of [[22,'up'], [26,'down'], [24,'flat']]) {
 }
 updateSample({...sample, state:'unavailable'});
 check(get('#freshness').dataset.status === 'unknown', 'no data');
-document.body.append('PASS');
+async function panelAndHistory() {
+  const calls = [], reads = [];
+  const states = {
+    'sensor.pipe': {state:'25',attributes:{}},
+    'number.offset': {state:'-4',attributes:{min:-10,max:10,step:1}},
+    'select.air': {state:'NORMAL',attributes:{options:['NORMAL','FAN MODE 1']}},
+    'select.water': {state:'NORMAL',attributes:{options:['NORMAL','ECONOMY']}}
+  };
+  const fake = {states, connected:true, callService:async (...args)=>calls.push(args),
+    callApi:async (method,path)=>{
+      reads.push(path);
+      return [[{entity_id:'sensor.pipe',state:'21',last_changed:new Date(Date.now()-310000).toISOString()}]];
+    }};
+  const config = {entities:{supply:'sensor.pipe'},heat_entity:'number.offset',fan_entity:'select.air',water_entity:'select.water'};
+  card.setConfig(config);
+  card.hass = fake;
+  check(card.controls().length === 0, 'default read only');
+  await card.historyRequest;
+  check(reads.length === 1 && get('[data-value="supply"] .trend.up'), 'initial history');
+  card.setConfig({...config,show_controls:true});
+  await card.historyRequest;
+  const [offset,water,air] = card.controls();
+  check(!calls.length,'render does not write');
+  await card.sendControl(offset,1);
+  await card.sendControl(water,'ECONOMY');
+  await card.sendControl(air,'FAN MODE 1');
+  await card.sendControl(air,'invalid');
+  states['number.offset'].state='10';
+  await card.sendControl(card.controls()[0],1);
+  check(calls.length === 3 && calls[0][2].value === -3 && calls[1][2].option === 'ECONOMY' &&
+    calls[2][2].option === 'FAN MODE 1', 'bounded commands');
+  card.hass = {...fake,callApi:async()=>{throw Error('no recorder')}};
+  card.resetWindow();
+  card.update();
+  await card.historyRequest;
+  check(card.history.get('supply').points.length === 1, 'live fallback');
+  document.body.append('PASS');
+}
+panelAndHistory();
 </script>
