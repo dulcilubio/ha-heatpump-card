@@ -1,6 +1,10 @@
-/* Exhaust Air Heat Pump Card 1.4.0 — no dependencies. */
+/* Exhaust Air Heat Pump Card 1.5.0 — no dependencies. */
 (() => {
+  const humidityKeys = ['humidity','humidity_rate','absolute_humidity','absolute_rate','shower_until'];
   const fields = {
+    humidity: ['Relativ luftfuktighet','%'], humidity_rate: ['Förändring av relativ fukt','%/min'],
+    absolute_humidity: ['Absolut luftfuktighet','g/m³'], absolute_rate: ['Förändring av absolut fukt','g/m³/min'],
+    shower_until: ['Duschforcering till',''],
     supply_target: ['Beräknad framledning', '°C'],
     suction: ['Sugledning · BT17', '°C'], cold_water: ['Inkommande kallvatten', '°C'],
     priority: ['Driftprioritet', ''], evaporator: ['Förångare · BT16', '°C'],
@@ -15,6 +19,9 @@
     current_be1: ['BE1', 'A'], current_be2: ['BE2', 'A'], current_be3: ['BE3', 'A']
   };
   const editorLabels = {
+    humidity: 'Exhaust humidity (%)', humidity_rate: 'Relative humidity rate (%/min)',
+    absolute_humidity: 'Absolute humidity (g/m³)', absolute_rate: 'Absolute humidity rate (g/m³/min)',
+    shower_until: 'Shower boost end (Unix seconds)',
     show_controls: 'Show control panel', heat_entity: 'Heating curve offset (steps)',
     water_entity: 'Hot water comfort mode', fan_entity: 'Fan mode control',
     price_entity: 'Smart Price Adaption heating offset (read only)',
@@ -169,7 +176,7 @@
       const all = Object.keys(registry ?? states);
       const explicit = this.config.entities;
       const configuredAlarm = explicit.alarm || this.config.alarm_entity;
-      const anchors = Object.entries(explicit).filter(([key]) => key !== 'total_power')
+      const anchors = Object.entries(explicit).filter(([key]) => key !== 'total_power' && !humidityKeys.includes(key))
         .map(([,id]) => registry?.[id]?.device_id).filter(Boolean);
       const devices = new Set(anchors);
       const candidates = all.filter(id => /^(binary_sensor|sensor)\./.test(id) &&
@@ -521,10 +528,37 @@
         .pill.heating{color:var(--hot)}details{margin:8px 0}summary{cursor:pointer}ul{padding-left:16px;overflow-wrap:anywhere}
         [role=button]:focus-visible{outline:2px solid var(--cold);outline-offset:2px}
         @keyframes travel{to{stroke-dashoffset:-46}}@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.flow,.fan-blades,#freshness::before{animation:none!important}}@media(max-width:420px){header{padding:18px 18px 0}h2{font-size:21px}.status{margin-left:18px;margin-right:18px}footer{padding-left:18px;padding-right:18px}}
+        ha-card{border:0;box-shadow:0 12px 40px #102f4412;container-type:inline-size;font-variant-numeric:tabular-nums}
+        .sky{background:radial-gradient(ellipse at 96% 0%,#236f74 0,transparent 65%),linear-gradient(130deg,#102438,#103b48);color:#f4fffe;padding-bottom:18px;border-radius:0 0 26px 26px;--panel:#ffffff13;--ink:#f4fffe;--muted:#c0d7df;--line:#ffffff28;--green:#73e8c1;--hot:#ffad91}
+        .sky header{padding:20px 20px 0}.sky .status{margin:14px 18px 0;gap:6px}.sky .pill{border-radius:16px;font-size:11px}
+        .sky .danger{background:#812730;color:white}.sky .trend.up{color:#ffae93}.sky .trend.down{color:#88d6ff}
+        .overview,.moist{display:flex;gap:8px;align-items:stretch;margin:21px 18px 0}
+        .overview>div,.moist>div{flex:1;min-width:0}.sky small{font-size:12px;display:block;color:var(--muted)}
+        .overview b,.moist b{display:block;font-weight:550;letter-spacing:-.04em;margin-top:3px;font-size:clamp(16px,5.1cqw,26px)}
+        .overview .trend{font-size:.64em}.moist{padding:13px 15px;margin-top:16px;background:#ffffff0d;border:1px solid #ffffff20;border-radius:18px}
+        .moist b{font-size:clamp(17px,5.4cqw,27px)}.moist small[data-key]{margin-top:5px;font-size:clamp(10px,2.8cqw,13px)}
+        #boost{margin:12px 18px 0;color:#83ebcf;font-size:13px}
+        .diagram{margin:0}.diagram>summary{padding:16px 21px;font-weight:550;font-size:14px;letter-spacing:.01em}
+        .diagram[open]>summary{padding-bottom:0}.sky #freshness{color:var(--muted)}.sky .outdoor{border:1px solid #ffffff20}
+        footer{font-size:12px}.note{line-height:1.55}.reading rect{rx:13px}
       </style>
       <ha-card data-theme="${esc(this.config.theme)}">
-        <header><div><h2>${esc(this.config.name)}</h2><div id="freshness"></div></div><div class="outdoor" data-key="outdoor"><span>Utomhus</span><b data-value="outdoor">—</b></div></header>
+        <div class="sky"><header><div><h2>${esc(this.config.name)}</h2><div id="freshness"></div></div><div class="outdoor" data-key="outdoor"><span>Utomhus</span><b data-value="outdoor">—</b></div></header>
+        <div class="overview">
+          <div data-key="hot_water_top"><small>Varmvatten</small><b data-value="hot_water_top"></b></div>
+          <div data-key="supply"><small>Framledning</small><b data-value="supply"></b></div>
+          <div data-key="fan"><small id="fanLabel">Fläkt</small><b id="fanOverview"></b></div>
+        </div>
+        <div class="moist" hidden>
+          <div><div data-key="humidity"><small>Luftfuktighet</small><b data-value="humidity"></b></div>
+            <small data-key="humidity_rate" data-value="humidity_rate" hidden></small></div>
+          <div id="absolute" hidden><div data-key="absolute_humidity"><small>Absolut fukt</small><b data-value="absolute_humidity"></b></div>
+            <small data-key="absolute_rate" data-value="absolute_rate" hidden></small></div>
+        </div>
+        <div id="boost" hidden></div>
         <div class="status"><span class="pill" id="compressor-status" data-key="compressor">Kompressor · —</span><span class="pill" data-key="addition">Elpatron · <b data-value="addition">—</b></span><span class="pill" id="alarm-status" data-key="alarm">Larm · —</span></div>
+        </div>
+        <details class="diagram" open><summary>Så arbetar pumpen</summary>
         <svg viewBox="0 0 540 946" aria-label="Schematisk frånluftvärmepump med tre kretsar">
           <path class="house" d="M42 116L270 23 498 116V933H42Z"/>
           <path d="M418 81V43H447V94" fill="none" stroke="var(--line)" stroke-width="5"/>
@@ -595,6 +629,7 @@
           <path class="radiator" d="M210 886V877q0 -8 6 -8t6 8v18q0 8 6 8t6 -8v-18q0 -8 6 -8t6 8v18q0 8 6 8t6 -8v-18q0 -8 6 -8t6 8v18q0 8 6 8t6 -8v-18q0 -8 6 -8t6 8v18q0 8 6 8t6 -8v-18q0 -8 6 -8t6 8v9"/>
           <text class="caption" x="270" y="924" text-anchor="middle">Radiatorer / golvvärme</text>
         </svg>
+        </details>
         <footer><div class="meters" aria-label="Effekt och ström">
           <div class="meter" data-key="priority" hidden>Prioritet <b data-value="priority"></b></div>
           <div class="meter" data-key="total_power" hidden>Pumpens eleffekt <b data-value="total_power">—</b></div>
@@ -647,6 +682,21 @@
       const {percent: fan, preset} = this.fanReading();
       if (preset) root.querySelector('[data-value=fan]').textContent = formatter.format(fan) + ' %*';
       const validFan = fan !== null && fan >= 0 && fan <= 100;
+      root.querySelector('#fanOverview').textContent = validFan ? formatter.format(fan)+' %' : this.text('fan');
+      root.querySelector('#fanLabel').textContent = preset ? 'Fläktmål' : 'Fläkt';
+      const rh = this.num('humidity');
+      const showRH = rh !== null && rh >= 0 && rh <= 100;
+      root.querySelector('.moist').hidden = !showRH;
+      root.querySelector('#absolute').hidden = !(this.num('absolute_humidity') >= 0 && this.num('absolute_humidity') !== null);
+      for (const key of ['humidity_rate','absolute_rate']) {
+        const rate = this.num(key), node = root.querySelector('[data-value="'+key+'"]');
+        node.hidden = rate === null;
+        if (rate !== null) node.textContent = (rate > 0 ? '+' : '') + formatter.format(rate) + (key === 'humidity_rate' ? ' %-enh/min' : ' g/m³/min');
+      }
+      const minutes = Math.ceil(((this.num('shower_until') || 0)*1000-now)/60000);
+      const boost = root.querySelector('#boost');
+      boost.hidden = !showRH || minutes <= 0;
+      boost.textContent = minutes > 0 ? 'Dusch · extra ventilation · max ' + minutes + ' min kvar' : '';
       const fanLevel = validFan ? fan / 100 : 0;
       const fanMode = fan === null && this.raw('fan') !== null;
       if (!validFan && !fanMode) root.querySelector('[data-value=fan]').textContent = '—';
@@ -686,7 +736,7 @@
         ? 'ΔT · ' + formatter.format(Math.round((supply - back) * 10) / 10) + ' ' + tempUnit('supply') : '';
       for (const el of root.querySelectorAll('[data-value]')) {
         const key = el.dataset.value;
-        if (!fields[key][1] || !ids[key]) continue;
+        if (key.endsWith('_rate') || !fields[key][1] || !ids[key]) continue;
         const arrow = this.trend(key, key === 'fan' ? (validFan ? fan : null) : this.num(key), now);
         if (arrow) {
           const marker = el.namespaceURI === 'http://www.w3.org/2000/svg'
@@ -697,7 +747,7 @@
         }
       }
       const list = root.querySelector('#bindings');
-      const rows = Object.keys(fields).filter(key => !key.startsWith('fan_') || ids[key]).map(key => {
+      const rows = Object.keys(fields).filter(key => (!key.startsWith('fan_') && !humidityKeys.includes(key)) || ids[key]).map(key => {
         const row = document.createElement('li');
         const id = ids[key];
         const status = this.text(key) === '—' || (key === 'fan' && !validFan && !fanMode) ? ' · saknar värde' : '';
