@@ -94,3 +94,20 @@ price_entity: sensor.nibe_f372_smart_price_adaption_heating_offset
 ```
 
 The plus and minus buttons adjust the heating curve offset by one configured step, within the entity limits. This is not a room temperature in degrees. Hot water and ventilation use the options reported by the selected entities. Each press sends a Home Assistant service call. The card displays reported states and never writes when loading. Smart Price Adaption is informational. Home Assistant permissions apply.
+
+## 1.5.0 · Optional humidity and shower boost
+
+The top panel shows hot water, supply temperature and fan level. Tap **Så arbetar pumpen** to collapse the schematic. Fan targets are identified separately from measured speeds.
+
+Add these example mappings under the existing card's `entities` key. Replace the IDs with your own. The humidity panel stays hidden until a valid reading between 0 and 100 is available. Each additional measurement is optional.
+
+```yaml
+entities:
+  humidity: sensor.exhaust_relative_humidity
+  humidity_rate: sensor.exhaust_relative_rate
+  absolute_humidity: sensor.exhaust_absolute_humidity
+  absolute_rate: sensor.exhaust_absolute_rate
+  shower_until: sensor.shower_boost_end
+```
+
+Rates use percentage points/min and g/m³/min respectively. Absolute humidity uses g/m³. Use a numeric Unix timestamp in seconds for the boost deadline, or 0 when inactive. The countdown shows maximum remaining time. Your own Home Assistant automation handles ventilation and computes the sensors. The humidity panel only reads these values. Existing configurations need no new mappings.
